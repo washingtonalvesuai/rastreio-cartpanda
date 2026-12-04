@@ -1,3 +1,16 @@
+## Recuperação — ativação em 04/12/2026
+
+- **Identificação comercial correta:** Natural Care (não GA Corporation).
+- **Endereço postal aprovado pelo proprietário:** 11870 62nd St N, Largo, FL 33773, USA.
+- **Cloudflare:** `RECOVERY_ENABLED=true` e `RECOVERY_MAILING_ADDRESS` configurados como variáveis de texto no Worker `mnc-mailer`, mantendo D1 e secrets existentes.
+- **Cartpanda:** proprietário confirmou que o webhook de Carrinho abandonado foi ativado e que os disparos nativos de recuperação estão desativados. Confirmar o recebimento de um evento real para atestar a integração completa.
+- **Resend:** três templates publicados; HTML e texto simples atualizados com rodapé `Natural Care · 11870 62nd St N, Largo, FL 33773, USA`. O Worker envia HTML próprio alinhado com o visual e usa o mesmo rodapé.
+- **Diagnóstico:** tabela `recovery_webhook_events` recebe somente lista limitada de nomes de campos JSON e resultado (`accepted`, `invalid_email`, `missing_or_invalid_recovery_link` ou `marketing_denied`) para depuração sem armazenar payload bruto, URL individual, e-mail ou IP. Retenção de 30 dias.
+- **Regras de disparo:** e-mails de recuperação aos 60min, 12h e 24h após `abandoned_at`, com cron de 30 minutos; URL HTTPS individual de Cartpanda ou do checkout autorizado, cancelamento de inscrição e verificação de compra paga via Render antes de cada envio.
+- **Validação técnica:** Worker implantado com 100% do tráfego, variáveis verificadas, agendamentos `* * * * *` e `*/30 * * * *` preservados, teste de parser de URL individual aprovado, templates republicados.
+- **Limitação de validação ponta a ponta:** em 04/12/2026, após habilitar, D1 ainda registrava **0 eventos de carrinho**, **0 carrinhos** e **0 disparos de recuperação**. Um teste de checkout abandonado real, sem compra, é necessário para validar formato do webhook e link de recuperação realmente enviado pela Cartpanda. A documentação oficial indica que webhook de abandono pode levar 15–30 minutos para aparecer.
+- **Importante:** o link usado nos e-mails deve ser sempre aquele efetivamente recebido da Cartpanda. Não inventar links predefinidos ou recompor o checkout a partir de suposições.
+
 # My Natural Care — automação de avisos por e-mail
 
 ## Regras atuais (versão 4 — identidade NervLief em todos os e-mails)
