@@ -215,7 +215,9 @@ function recoveryUrl(link,env){
   const host=u.hostname.toLowerCase();
   const allowed=["cartpanda.com","cartpanda.com.br","mycartpanda.com","nervlief.com","mynaturalcare.app"]
    .concat(String(env.RECOVERY_ALLOWED_HOSTS||"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean));
-  return allowed.some(d=>host===d||host.endsWith("."+d))?u.href:null;
+  // Do not send generic home-page links instead of the customer-specific checkout.
+  const hasCheckoutIdentity=(u.pathname!=="/"&&u.pathname.length>=8)||u.searchParams.has("token")||u.searchParams.has("checkout_id");
+  return hasCheckoutIdentity&&allowed.some(d=>host===d||host.endsWith("."+d))?u.href:null;
  }catch{return null}
 }
 function getRecoveryInfo(payload){
@@ -250,7 +252,8 @@ async function receiveAbandonedCheckout(req,env){
  const now=Date.now();
  let abandoned=Date.parse(String(info.rawDate||""));
  if(!Number.isFinite(abandoned)||abandoned>now+60000||abandoned<now-7*DAY)abandoned=now;
- const optoutHash=await hash("recovery:optout:v1:"+info.email+":"+env.INTERNAL_TOKEN);
+ const unsubscribeToken=await hash("recovery:optout:v1:"+info.email+":"+env.INTERNAL_TOKEN);
+ const optoutHash=await hash(unsubscribeToken);
  const isOpted=await env.DB.prepare("SELECT 1 AS yes FROM recovery_optouts WHERE email=?").bind(info.email).first();
  const state=isOpted?"opted_out":"pending";
  await env.DB.prepare("INSERT INTO recovery_carts(cart_id,email,checkout_url,abandoned_at,received_at,updated_at,step,status,unsubscribe_hash) VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(cart_id) DO UPDATE SET updated_at=excluded.updated_at,checkout_url=excluded.checkout_url,status=CASE WHEN recovery_carts.status IN ('opted_out','paid','completed') THEN recovery_carts.status ELSE excluded.status END")
