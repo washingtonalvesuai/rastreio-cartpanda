@@ -233,6 +233,21 @@ function getRecoveryInfo(payload){
  const opted=x.buyer_accepts_marketing??x.customer?.accepts_marketing??x.accepts_marketing;
  return {email,id,link,rawDate,marketingDenied:opted===false||opted===0||opted==="false"||opted==="0"};
 }
+
+/* Minimal webhook diagnostics: store JSON field names and acceptance outcome only.
+ * Never retain raw webhook payloads, customer emails or personalized checkout links.
+ */
+async function auditRecoveryWebhook(env,payload,outcome){
+ const root=payload&&typeof payload==="object"?payload:{};
+ const data=root.data&&typeof root.data==="object"?root.data:{};
+ const nested=data.checkout||data.abandoned_checkout||root.checkout||root.abandoned_checkout||{};
+ const keys=o=>o&&typeof o==="object"?Object.keys(o).slice(0,18):[];
+ const shape=JSON.stringify({top:keys(root),data:keys(data),checkout:keys(nested)}).slice(0,450);
+ try{await env.DB.prepare("INSERT INTO recovery_webhook_events(received_at,outcome,shape) VALUES(?,?,?)")
+  .bind(Date.now(),outcome,shape).run();}
+ catch(e){console.warn("Recovery diagnostics unavailable",String(e).slice(0,70))}
+}
+
 async function receiveAbandonedCheckout(req,env){
  const token=new URL(req.url).searchParams.get("key")||"";
  const secret=String(env.RECOVERY_WEBHOOK_KEY||"");
@@ -245,9 +260,9 @@ async function receiveAbandonedCheckout(req,env){
   payload=JSON.parse(raw);
  }catch{return j({error:"Invalid JSON"},400)}
  const info=getRecoveryInfo(payload);
- if(!valid(info.email)||info.marketingDenied)return j({ok:true,ignored:"no valid or eligible contact"});
+ if(!valid(info.email)||info.marketingDenied){await auditRecoveryWebhook(env,payload,info.marketingDenied?"marketing_denied":"invalid_email");return j({ok:true,ignored:"no valid or eligible contact"});}
  const checkout=recoveryUrl(info.link,env);
- if(!checkout)return j({ok:false,error:"A valid Cartpanda recovery checkout URL is required"},422);
+ if(!checkout){await auditRecoveryWebhook(env,payload,"missing_or_invalid_recovery_link");return j({ok:false,error:"A valid Cartpanda recovery checkout URL is required"},422);}
  const cartId=info.id||"u"+(await hash(info.email+"|"+checkout)).slice(0,50);
  const now=Date.now();
  let abandoned=Date.parse(String(info.rawDate||""));
@@ -258,6 +273,7 @@ async function receiveAbandonedCheckout(req,env){
  const state=isOpted?"opted_out":"pending";
  await env.DB.prepare("INSERT INTO recovery_carts(cart_id,email,checkout_url,abandoned_at,received_at,updated_at,step,status,unsubscribe_hash) VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(cart_id) DO UPDATE SET updated_at=excluded.updated_at,checkout_url=excluded.checkout_url,status=CASE WHEN recovery_carts.status IN ('opted_out','paid','completed') THEN recovery_carts.status ELSE excluded.status END")
   .bind(cartId,info.email,checkout,abandoned,now,now,state,optoutHash).run();
+ await auditRecoveryWebhook(env,payload,"accepted");
  return j({ok:true,received:true,recovery_active:env.RECOVERY_ENABLED==="true"});
 }
 async function paidEmailsForRecovery(env){
@@ -331,9 +347,9 @@ async function scanAbandonedRecovery(env,now){
   const token=await hash("recovery:optout:v1:"+row.email+":"+env.INTERNAL_TOKEN);
   const unsub=BASE+"/_mail/recovery-unsubscribe?token="+token;
   const footer='<p style="margin:0 0 8px">You received this email because you started a NervLief checkout. <a href="'+esc(unsub)+'" style="color:#176b50;text-decoration:underline">Unsubscribe from cart reminders</a>.</p>'+
-   '<p style="margin:0">My Natural Care · '+esc(env.RECOVERY_MAILING_ADDRESS)+'</p>';
+   '<p style="margin:0">Natural Care · '+esc(env.RECOVERY_MAILING_ADDRESS)+'</p>';
   const plain=RECOVERY_SUBJECTS[next-1]+"\n\n"+RECOVERY_BODIES[next-1].replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim()+
-   "\n\nComplete your NervLief checkout: "+row.checkout_url+"\n\nQuestions: support@mynaturalcare.app\nMy Natural Care · "+env.RECOVERY_MAILING_ADDRESS+
+   "\n\nComplete your NervLief checkout: "+row.checkout_url+"\n\nQuestions: support@mynaturalcare.app\nNatural Care · "+env.RECOVERY_MAILING_ADDRESS+
    "\n\nUnsubscribe from cart reminders: "+unsub;
   try{
    await send(env,row.email,RECOVERY_SUBJECTS[next-1],RECOVERY_BODIES[next-1],plain,"cart_recovery",key,"Complete My Order",row.checkout_url,footer,
@@ -384,6 +400,7 @@ async function cron(env){
  }
  await env.DB.prepare("DELETE FROM confirmations WHERE expires_at<?").bind(Date.now()).run();
  await env.DB.prepare("DELETE FROM job_runs WHERE started_at<?").bind(Date.now()-90*DAY).run();
+ await env.DB.prepare("DELETE FROM recovery_webhook_events WHERE received_at<?").bind(Date.now()-30*DAY).run();
 }
 async function quickWelcomeScan(env){
  try{
