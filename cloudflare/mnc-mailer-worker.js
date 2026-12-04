@@ -216,7 +216,7 @@ function recoveryUrl(link,env){
   const allowed=["cartpanda.com","cartpanda.com.br","mycartpanda.com","nervlief.com","mynaturalcare.app"]
    .concat(String(env.RECOVERY_ALLOWED_HOSTS||"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean));
   // Do not send generic home-page links instead of the customer-specific checkout.
-  const hasCheckoutIdentity=(u.pathname!=="/"&&u.pathname.length>=8)||u.searchParams.has("token")||u.searchParams.has("checkout_id");
+  const hasCheckoutIdentity=/\/(checkout|checkouts|cart|carts|recover|recovery)(\/|$)/i.test(u.pathname)||["token","checkout_id","cart_id","recovery_token","restore"].some(key=>u.searchParams.has(key));
   return hasCheckoutIdentity&&allowed.some(d=>host===d||host.endsWith("."+d))?u.href:null;
  }catch{return null}
 }
