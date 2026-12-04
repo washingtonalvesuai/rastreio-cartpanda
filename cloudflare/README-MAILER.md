@@ -62,6 +62,17 @@ Mensagens de cuidados são relacionamento pós-venda, não notificações essenc
 O serviço de Render não usa autodeploy; cada alteração exige implantação manual. O Worker não é atualizado automaticamente pelo GitHub, portanto alterações no arquivo cloudflare/mnc-mailer-worker.js exigem publicação separada.
 
 
+## Verificação de implantação — 04/12/2026
+
+- **Código implantado no Worker Cloudflare**: entrada segura por webhook, preservação do link individual da Cartpanda, três etapas 1h/12h/24h, interrupção após compra paga e idempotência por checkout/etapa.
+- Corrigido token de descadastro: `recovery_carts.unsubscribe_hash` agora armazena o **hash do token enviado**, compatível com `recoveryUnsubscribe()`. Nenhum checkout pré-existente registrado na data da correção.
+- Ajustada validação de `recoveryUrl()` para permitir somente links HTTPS de checkout/recuperação dos domínios reconhecidos, preservando parâmetros individuais; links genéricos de produto e terceiros são rejeitados.
+- Testes de parser aprovados no ambiente de runtime da Cloudflare para `ga-corporation.mycartpanda.com/checkouts/...` e checkout próprio; página de produto e domínio terceiro rejeitados.
+- Estado verificado: **0 carrinhos** na D1, **0 disparos**; sem o webhook registrado na interface da Cartpanda, não há eventos reais. A documentação pública da Cartpanda não informa um endpoint API de criação de webhook/obtenção de links de checkout abandonado suportado para automação neste serviço. Não inventar links.
+- **PENDÊNCIAS de ativação**: cadastrar `Carrinho abandonado` em Cartpanda → Admin → Notificações → Configurar Webhooks usando a URL privada configurada anteriormente; obter e configurar o endereço postal comercial validado em `RECOVERY_MAILING_ADDRESS`; depois definir `RECOVERY_ENABLED=true` e testar um evento real com link individual. A verificação do usuário informa que as notificações nativas estão desligadas.
+- Não usar endereço de devoluções do fulfillment como endereço postal da GA Corporation sem confirmação de que é endereço comercial postal autorizado.
+- **Sem conclusão prematura**: não declarar ativa a recuperação nem e-mails enviados enquanto o webhook, endereço e flag não estiverem confirmados.
+
 ## Recuperação de checkout abandonado — preparado, NÃO ATIVO
 
 **Status:** Os três modelos foram criados e publicados no Resend; a estrutura de recepção do webhook, banco e cron foi implantada na Cloudflare com o envio em modo desativado até a conexão e as exigências abaixo.
